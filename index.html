@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>FeePilot | School Finance</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<div class="shell">
+<aside class="sidebar">
+  <div class="brand"><div class="logo"><svg viewBox="0 0 40 40" fill="none"><path d="M20 4 34 9v11c0 8-6 13-14 17C12 33 6 28 6 20V9L20 4Z" stroke="currentColor" stroke-width="2.5"/><path d="m12 15 8-4 8 4-8 4-8-4Zm3 3v6c3 3 7 3 10 0v-6" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></div><div>FeePilot<small>School finance</small></div></div>
+  <div class="nav-label">WORKSPACE</div><nav id="nav"></nav>
+  <div class="side-bottom"><div class="school-icon">W</div><div><strong id="schoolName">Westbridge Academy</strong><small>School workspace</small></div></div>
+</aside>
+<main>
+  <div class="topbar"><div class="crumb"><span>Workspace</span><b> / </b><strong id="crumb">Overview</strong></div><div class="top-tools"><time id="todayLabel"></time><div class="profile"><div class="avatar">AD</div><div><strong>Admin</strong><small>Finance office</small></div></div></div></div>
+  <div class="workspace" id="workspace"><div class="loading">Loading workspace…</div></div>
+</main>
+</div>
+<dialog id="dialog"><form id="form"><div class="modal-head"><h2 id="modalTitle"></h2><button type="button" id="close" class="icon-btn" aria-label="Close">×</button></div><div id="fields"></div><p id="error" role="alert"></p><div class="modal-actions"><button type="button" id="cancel" class="secondary">Cancel</button><button class="primary" type="submit">Save</button></div></form></dialog>
+<dialog id="detailDialog"><div class="modal-head"><h2>Invoice details</h2><button type="button" id="detailClose" class="icon-btn" aria-label="Close">×</button></div><div id="detailContent"></div><div id="detailActions" class="modal-actions"></div></dialog>
+<div id="toast" role="status"></div>
+<script src="/app.js"></script>
+</body></html>
