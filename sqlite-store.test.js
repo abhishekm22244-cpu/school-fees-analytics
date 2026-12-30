@@ -1,0 +1,21 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const os=require('node:os');
+const path=require('node:path');
+const {createStore}=require('./store');
+const {createSqliteStore}=require('./sqlite-store');
+test('SQLite imports existing JSON once and persists updates',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'feepilot-sqlite-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const old=createStore(dir);
+ old.mutate('students',{name:'Example Student',admission:'EX-123',grade:'Grade 4'});
+ let db=createSqliteStore(dir);
+ assert.ok(db.snapshot().students.some(s=>s.admission==='EX-123'));
+ db.mutate('students',{name:'Another Student',admission:'EX-124',grade:'Grade 5'});
+ db.close();
+ db=createSqliteStore(dir);
+ assert.ok(db.snapshot().students.some(s=>s.admission==='EX-124'));
+ assert.throws(()=>db.mutate('students',{name:'Duplicate',admission:'EX-124',grade:'Grade 5'}));
+ db.close();
+});

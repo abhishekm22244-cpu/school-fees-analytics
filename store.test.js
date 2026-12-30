@@ -40,3 +40,18 @@ test('risk scores and reminder drafts',t=>{
  const next=store.mutate('reminders',{invoiceId:inv.id,message:'Please review your balance.'});
  assert.equal(next.reminders.at(-1).status,'Draft');
 });
+test('student edits persist and preserve invoice relationships',t=>{
+ const {dir,store}=fixture(t);
+ const original=store.snapshot().students[0];
+ const updated=store.mutate('student-update',{id:original.id,name:'Updated Student',admission:original.admission,grade:'Grade 11'});
+ assert.equal(updated.students[0].name,'Updated Student');
+ assert.ok(updated.invoices.some(i=>i.studentId===original.id));
+ assert.equal(createStore(dir).snapshot().students[0].grade,'Grade 11');
+ assert.throws(()=>store.mutate('student-update',{id:original.id,name:'Duplicate',admission:updated.students[1].admission,grade:'Grade 8'}));
+});
+test('reminders can be marked reviewed',t=>{
+ const {store}=fixture(t);
+ const invoice=store.snapshot().invoices.find(i=>i.balance>0);
+ const draft=store.mutate('reminders',{invoiceId:invoice.id,message:'Review balance'}).reminders.at(-1);
+ assert.equal(store.mutate('reminder-review',{id:draft.id}).reminders.at(-1).status,'Reviewed');
+});

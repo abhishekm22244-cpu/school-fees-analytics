@@ -24,6 +24,7 @@ const today=()=>new Date().toISOString().slice(0,10);
 const fmt=d=>new Date(d+'T12:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});
 const monthLabel=m=>new Date(m+'-01T12:00:00').toLocaleDateString('en-IN',{month:'short'});
 let state, page='overview', selectedMonth=today().slice(0,7), search='', portalStudent='', statusFilter='', gradeFilter='';
+let studentSearch='',studentGrade='',paymentFrom='',paymentTo='';
 const student=id=>state.students.find(s=>s.id===id)||{name:'Unknown',grade:'',admission:''};
 const current=()=>state.invoices.filter(i=>i.month===selectedMonth);
 const outstanding=()=>state.invoices.filter(i=>i.balance>0);
@@ -67,11 +68,44 @@ function filteredInvoices(){
 function filterSelect(id,label,values,selected){
  return '<label class="filter-select"><span>'+label+'</span><select id="'+id+'"><option value="">All</option>'+values.map(v=>'<option value="'+esc(v)+'" '+(v===selected?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>';
 }
+function filteredStudents(){
+ return state.students.filter(s=>(s.name+' '+s.admission).toLowerCase().includes(studentSearch.toLowerCase())&&(!studentGrade||s.grade===studentGrade));
+}
+function studentRows(){
+ const rows=filteredStudents().map(s=>'<tr><td><strong>'+esc(s.name)+'</strong></td><td>'+esc(s.admission)+'</td><td>'+esc(s.grade)+'</td><td>'+ru(sum(outstanding().filter(i=>i.studentId===s.id),'balance'))+'</td><td><button class="text-btn" data-edit-student="'+s.id+'">Edit</button></td></tr>').join('');
+ return rows||'<tr><td colspan="5" class="empty">No students found.</td></tr>';
+}
+function filteredPayments(){
+ return state.payments.filter(p=>(!paymentFrom||p.paidAt>=paymentFrom)&&(!paymentTo||p.paidAt<=paymentTo)).slice().reverse();
+}
+function paymentRows(){
+ return filteredPayments().map(p=>'<tr><td>'+esc(student(p.studentId).name)+'</td><td>'+fmt(p.paidAt)+'</td><td>'+esc(p.method)+'</td><td class="amount">'+ru(p.amount)+'</td><td><button class="text-btn" data-receipt="'+p.id+'">Print receipt</button></td></tr>').join('')||'<tr><td colspan="5" class="empty">No payments in this date range.</td></tr>';
+}
 function exportCsv(name,rows){
  const cell=v=>'"'+String(v??'').replace(/^[=+@\-\t\r]/,"'$&").replace(/"/g,'""')+'"';
  const csv='\uFEFF'+rows.map(r=>r.map(cell).join(',')).join('\r\n');
  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
  const a=document.createElement('a');a.href=url;a.download=name+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+if(localStorage.getItem('feepilot-theme')==='dark')document.documentElement.classList.add('dark');
+async function downloadBackup(){
+ try{
+  const res=await fetch('/api/backup');if(!res.ok)throw Error('Unable to download backup');
+  const url=URL.createObjectURL(await res.blob());
+  const a=document.createElement('a');a.href=url;a.download='feepilot-ledger-'+today()+'.json';a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);toast('Backup downloaded');
+ }catch(error){toast(error.message);}
+}
+async function restoreBackup(input){
+ const file=input.files[0];input.value='';if(!file)return;
+ if(file.size>5*1024*1024)return toast('Backup exceeds 5 MB');
+ if(!window.confirm('Restore this backup? The current fee ledger will be replaced. Download a backup first if you need the current data.'))return;
+ try{
+  const data=JSON.parse(await file.text());
+  const res=await fetch('/api/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+  const result=await res.json();if(!res.ok)throw Error(result.error||'Restore failed');
+  state=result;render();toast('Fee ledger restored');
+ }catch(error){toast(error.message||'Restore failed');}
 }
 function exportInvoices(){
  exportCsv('invoices-'+selectedMonth,[['Invoice','Student','Admission','Grade','Category','Due date','Fee','Concession','Paid','Balance','Status'],...filteredInvoices().map(i=>{const s=student(i.studentId);return [i.number,s.name,s.admission,s.grade,i.category,i.dueDate,i.amount,i.discount,i.paid,i.balance,i.status];})]);
@@ -110,24 +144,37 @@ function render(){
  nav(); let html='';
  if(page==='overview') html=overview();
  if(page==='invoices') html=heading('Fee invoices','Create and track student fee obligations.','<div class="actions"><button class="secondary" data-action="generate">Generate by grade</button>'+button('New invoice','invoices')+'</div>')+'<div class="toolbar">'+monthControl()+filterSelect('statusFilter','Status',['Paid','Partial','Pending','Overdue'],statusFilter)+filterSelect('gradeFilter','Grade',[...new Set(state.students.map(s=>s.grade))].sort(),gradeFilter)+'<input id="search" placeholder="Search invoices" value="'+esc(search)+'"><button class="secondary" id="exportInvoices">Export CSV</button></div><div class="result-count" id="resultCount">'+filteredInvoices().length+' invoices</div><article class="panel table-panel" id="invoiceResults">'+invoiceTable(filteredInvoices())+'</article>';
- if(page==='students') html=heading('Students','Manage student enrollment records.',button('Add student','students'))+'<article class="panel table-panel"><table><thead><tr><th>Student</th><th>Admission no.</th><th>Grade</th><th>Outstanding</th></tr></thead><tbody>'+state.students.map(s=>'<tr><td><strong>'+esc(s.name)+'</strong></td><td>'+esc(s.admission)+'</td><td>'+esc(s.grade)+'</td><td>'+ru(sum(outstanding().filter(i=>i.studentId===s.id),'balance'))+'</td></tr>').join('')+'</tbody></table></article>';
- if(page==='payments') html=heading('Payments','Review recorded settlements and partial payments.','<div class="actions"><button class="secondary" id="exportPayments">Export CSV</button>'+button('Record payment','payments')+'</div>')+'<article class="panel table-panel"><table><thead><tr><th>Student</th><th>Date</th><th>Method</th><th>Amount</th><th>Receipt</th></tr></thead><tbody>'+state.payments.slice().reverse().map(p=>'<tr><td>'+esc(student(p.studentId).name)+'</td><td>'+fmt(p.paidAt)+'</td><td>'+esc(p.method)+'</td><td class="amount">'+ru(p.amount)+'</td><td><button class="text-btn" data-receipt="'+p.id+'">Print receipt</button></td></tr>').join('')+'</tbody></table></article>';
+ if(page==='students') html=heading('Students','Manage student enrollment records.','<div class="actions"><button class="secondary" id="exportStudents">Export balances CSV</button>'+button('Add student','students')+'</div>')+'<div class="toolbar"><input id="studentSearch" aria-label="Search students" placeholder="Search name or admission" value="'+esc(studentSearch)+'">'+filterSelect('studentGrade','Grade',[...new Set(state.students.map(s=>s.grade))].sort(),studentGrade)+'</div><div class="result-count" id="studentCount">'+filteredStudents().length+' students</div><article class="panel table-panel"><div class="table-scroll"><table><thead><tr><th>Student</th><th>Admission no.</th><th>Grade</th><th>Outstanding</th><th></th></tr></thead><tbody id="studentRows">'+studentRows()+'</tbody></table></div></article>';
+ if(page==='payments') html=heading('Payments','Review recorded settlements and partial payments.','<div class="actions"><button class="secondary" id="exportPayments">Export CSV</button>'+button('Record payment','payments')+'</div>')+'<div class="toolbar"><label class="filter-select">From <input id="paymentFrom" type="date" value="'+esc(paymentFrom)+'"></label><label class="filter-select">To <input id="paymentTo" type="date" value="'+esc(paymentTo)+'"></label><button class="secondary" id="clearPaymentDates">Clear dates</button></div><div class="result-count" id="paymentCount">'+filteredPayments().length+' payments</div><article class="panel table-panel"><div class="table-scroll"><table><thead><tr><th>Student</th><th>Date</th><th>Method</th><th>Amount</th><th>Receipt</th></tr></thead><tbody id="paymentRows">'+paymentRows()+'</tbody></table></div></article>';
  if(page==='analytics') html=heading('AI analytics','Decision-support estimates based on historical payment patterns.',monthControl())+'<div class="analytics-grid">'+chart()+riskPanel()+'</div>'+forecastPanel()+agingPanel()+'<article class="panel table-panel"><div class="panel-head"><div><h2>Risk review</h2><p>Estimated late-payment probability. Review individual circumstances before following up.</p></div></div><table><thead><tr><th>Student</th><th>Balance</th><th>Risk score</th><th>Tier</th><th>Overdue days</th></tr></thead><tbody>'+current().filter(i=>i.balance>0).sort((a,b)=>b.risk.score-a.risk.score).map(i=>'<tr><td>'+esc(student(i.studentId).name)+'</td><td>'+ru(i.balance)+'</td><td>'+i.risk.score+'/100</td><td>'+badge(i.risk.tier)+'</td><td>'+i.risk.daysOverdue+'</td></tr>').join('')+'</tbody></table></article>';
- if(page==='reminders') html=heading('Reminders','Prepare follow-up drafts for outstanding balances.',button('Create draft','reminders'))+'<article class="panel table-panel"><table><thead><tr><th>Student</th><th>Created</th><th>Message</th><th>Status</th></tr></thead><tbody>'+state.reminders.slice().reverse().map(r=>{let i=state.invoices.find(x=>x.id===r.invoiceId);return '<tr><td>'+esc(student(i.studentId).name)+'</td><td>'+fmt(r.createdAt.slice(0,10))+'</td><td>'+esc(r.message)+'</td><td>'+badge(r.status)+'</td></tr>';}).join('')+'</tbody></table>'+(state.reminders.length?'':'<p class="empty">No reminder drafts yet.</p>')+'</article>';
- if(page==='settings') html=heading('Workspace settings','Update the school name used in this workspace.')+'<article class="panel settings-panel"><h2>School profile</h2><p>'+esc(state.settings.school)+'</p><button class="secondary" data-action="settings">Edit school name</button></article>';
+ if(page==='reminders') html=heading('Reminders','Prepare follow-up drafts for outstanding balances.',button('Create draft','reminders'))+'<article class="panel table-panel"><table><thead><tr><th>Student</th><th>Created</th><th>Message</th><th>Status</th><th></th></tr></thead><tbody>'+state.reminders.slice().reverse().map(r=>{let i=state.invoices.find(x=>x.id===r.invoiceId);return '<tr><td>'+esc(student(i.studentId).name)+'</td><td>'+fmt(r.createdAt.slice(0,10))+'</td><td>'+esc(r.message)+'</td><td>'+badge(r.status)+'</td><td><button class="text-btn" data-copy="'+r.id+'">Copy</button>'+(r.status==='Draft'?'<button class="text-btn" data-review="'+r.id+'">Mark reviewed</button>':'')+'</td></tr>';}).join('')+'</tbody></table>'+(state.reminders.length?'':'<p class="empty">No reminder drafts yet.</p>')+'</article>';
+ if(page==='settings') html=heading('Workspace settings','Manage your school workspace and storage details.')+'<article class="panel settings-panel"><h2>School profile</h2><p>'+esc(state.settings.school)+'</p><button class="secondary" data-action="settings">Edit school name</button> <a class="secondary" href="/profile">School contact profile</a></article><article class="panel settings-panel" style="margin-top:18px"><h2>Data storage</h2><p>'+esc(state.storageMode||'Unknown')+'</p><small class="model-note">Storage mode is shown after the ledger loads successfully.</small></article><article class="panel settings-panel" style="margin-top:18px"><h2>Sign-in screen</h2><p>Preview the account screen layout.</p><a class="secondary" href="/welcome">Open sign-in preview</a></article>';
  if(page==='portal'){
   const sid=portalStudent||state.students[0]?.id;
   const invoices=state.invoices.filter(i=>i.studentId===sid);
   html=heading('Parent preview','Preview a student’s fee schedule and payment history.')+'<div class="toolbar"><label>Student <select id="portalStudent">'+state.students.map(s=>'<option value="'+s.id+'" '+(s.id===sid?'selected':'')+'>'+esc(s.name)+'</option>').join('')+'</select></label></div><article class="panel settings-panel"><h2>Outstanding balance</h2><p>'+ru(sum(invoices,'balance'))+'</p></article><article class="panel table-panel" style="margin-top:18px"><div class="panel-head"><h2>Fee schedule</h2></div>'+invoiceTable(invoices.slice().reverse()).replace(/<button class="text-btn" data-pay="[^"]+">Record<\/button>/g,'—')+'</article><article class="panel table-panel" style="margin-top:18px"><div class="panel-head"><h2>Receipts</h2></div><table><tbody>'+state.payments.filter(p=>p.studentId===sid).slice().reverse().map(p=>'<tr><td>'+fmt(p.paidAt)+'</td><td>'+ru(p.amount)+'</td><td><button class="text-btn" data-receipt="'+p.id+'">Print receipt</button></td></tr>').join('')+'</tbody></table></article>';
  }
+ if(page==='settings') html+='<article class="panel settings-panel" style="margin-top:18px"><h2>Appearance</h2><p>Choose the dashboard theme.</p><label class="filter-select"><input type="checkbox" id="darkMode"> Dark mode</label></article><article class="panel settings-panel" style="margin-top:18px"><h2>Fee ledger backup</h2><p>Download or restore students, invoices, payments and reminders. Restoring replaces the current fee ledger. The separate school contact profile is excluded.</p><div class="actions"><button class="secondary" id="downloadBackup">Download backup</button><button class="secondary" id="restoreBackup">Restore backup</button><input type="file" id="backupFile" accept=".json,application/json" hidden></div></article>';
  $('#workspace').innerHTML=html;
+ const refreshStudents=()=>{$('#studentRows').innerHTML=studentRows();$('#studentCount').textContent=filteredStudents().length+' students';};
+ const studentInput=$('#studentSearch');if(studentInput)studentInput.oninput=()=>{studentSearch=studentInput.value;refreshStudents();};
+ const studentFilter=$('#studentGrade');if(studentFilter)studentFilter.onchange=()=>{studentGrade=studentFilter.value;refreshStudents();};
+ const refreshPayments=()=>{$('#paymentRows').innerHTML=paymentRows();$('#paymentCount').textContent=filteredPayments().length+' payments';};
+ const from=$('#paymentFrom'),to=$('#paymentTo');
+ if(from)from.onchange=()=>{paymentFrom=from.value;refreshPayments();};
+ if(to)to.onchange=()=>{paymentTo=to.value;refreshPayments();};
+ const clearDates=$('#clearPaymentDates');if(clearDates)clearDates.onclick=()=>{paymentFrom=paymentTo='';render();};
+ const theme=$('#darkMode');if(theme){theme.checked=document.documentElement.classList.contains('dark');theme.onchange=()=>{document.documentElement.classList.toggle('dark',theme.checked);localStorage.setItem('feepilot-theme',theme.checked?'dark':'light');};}
+ const download=$('#downloadBackup');if(download)download.onclick=downloadBackup;
+ const restore=$('#restoreBackup'),file=$('#backupFile');if(restore&&file){restore.onclick=()=>file.click();file.onchange=()=>restoreBackup(file);}
  const month=$('#month');if(month)month.onchange=()=>{if(month.value){selectedMonth=month.value;render();}};
  const refreshInvoices=()=>{const rows=filteredInvoices();$('#invoiceResults').innerHTML=invoiceTable(rows);$('#resultCount').textContent=rows.length+' invoices';};
  const input=$('#search');if(input)input.oninput=()=>{search=input.value;refreshInvoices();};
  const status=$('#statusFilter');if(status)status.onchange=()=>{statusFilter=status.value;refreshInvoices();};
  const grade=$('#gradeFilter');if(grade)grade.onchange=()=>{gradeFilter=grade.value;refreshInvoices();};
+ const studentExport=$('#exportStudents');if(studentExport)studentExport.onclick=()=>exportCsv('student-balances-'+today(),[['Student','Admission','Grade','Net fees','Paid','Outstanding'],...state.students.map(s=>{const invoices=state.invoices.filter(i=>i.studentId===s.id);return [s.name,s.admission,s.grade,sum(invoices,'amount')-sum(invoices,'discount'),sum(invoices,'paid'),sum(invoices,'balance')];})]);
  const exportButton=$('#exportInvoices');if(exportButton)exportButton.onclick=exportInvoices;
- const paymentExport=$('#exportPayments');if(paymentExport)paymentExport.onclick=()=>exportCsv('payments',[['Student','Invoice','Date','Method','Amount'],...state.payments.map(p=>[student(p.studentId).name,state.invoices.find(i=>i.id===p.invoiceId)?.number,p.paidAt,p.method,p.amount])]);
+ const paymentExport=$('#exportPayments');if(paymentExport)paymentExport.onclick=()=>exportCsv('payments',[['Student','Invoice','Date','Method','Amount'],...filteredPayments().map(p=>[student(p.studentId).name,state.invoices.find(i=>i.id===p.invoiceId)?.number,p.paidAt,p.method,p.amount])]);
  const portal=$('#portalStudent');if(portal)portal.onchange=()=>{portalStudent=portal.value;render();};
 }
 
@@ -139,6 +186,10 @@ function openModal(op,invoiceId){
  const choices=outstanding().map(i=>[i.id,student(i.studentId).name+' · '+i.number+' · '+ru(i.balance)]);
  if(invoiceId) choices.sort((a,b)=>Number(b[0]===invoiceId)-Number(a[0]===invoiceId));
  if(op==='students'){title='Add student';fields=field('Full name','name')+field('Admission number','admission')+field('Grade','grade','text','Grade 8');}
+ if(op==='student-update'){
+  const s=student(invoiceId);title='Edit student';
+  fields='<input type="hidden" name="id" value="'+esc(s.id)+'">'+field('Full name','name','text',s.name)+field('Admission number','admission','text',s.admission)+field('Grade','grade','text',s.grade);
+ }
  if(op==='invoices'){title='Create invoice';fields=select('Student','studentId',state.students.map(s=>[s.id,s.name+' · '+s.grade]))+select('Fee category','category',['Tuition','Transport','Hostel','Exam','Library','Laboratory'].map(x=>[x,x]))+field('Fee amount (₹)','amount','number','','min="1" step="1"')+field('Concession (₹)','discount','number','0','min="0" step="1"')+field('Due date','dueDate','date',today());}
  if(op==='generate'){title='Generate grade invoices';fields=select('Grade','grade',[...new Set(state.students.map(s=>s.grade))].map(x=>[x,x]))+select('Fee category','category',['Tuition','Transport','Hostel','Exam','Library','Laboratory'].map(x=>[x,x]))+field('Fee per student (₹)','amount','number','','min="1" step="1"')+field('Concession per student (₹)','discount','number','0','min="0" step="1"')+field('Due date','dueDate','date',today());}
  if(op==='payments'){title='Record payment';if(!choices.length)return toast('No outstanding invoices');fields=select('Invoice','invoiceId',choices)+field('Amount received (₹)','amount','number',state.invoices.find(i=>i.id===choices[0][0]).balance,'min="1" step="1"')+select('Payment method','method',['UPI','Cash','Bank transfer','Cheque','Card'].map(x=>[x,x]));}
@@ -152,12 +203,22 @@ let toastTimer;
 function toast(msg){$('#toast').textContent=msg;$('#toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('show'),2800);}
 document.addEventListener('click',e=>{
  const p=e.target.closest('[data-page]');if(p){page=p.dataset.page;search='';statusFilter='';gradeFilter='';render();return;}
+ const edit=e.target.closest('[data-edit-student]');if(edit){openModal('student-update',edit.dataset.editStudent);return;}
+ const copy=e.target.closest('[data-copy]');if(copy){navigator.clipboard.writeText(state.reminders.find(r=>r.id===copy.dataset.copy).message).then(()=>toast('Draft copied')).catch(()=>toast('Could not copy draft'));return;}
+ const review=e.target.closest('[data-review]');if(review){markReviewed(review.dataset.review);return;}
  const a=e.target.closest('[data-action]');if(a){openModal(a.dataset.action);return;}
  const detail=e.target.closest('[data-detail]');if(detail){showDetail(detail.dataset.detail);return;}
  const pay=e.target.closest('[data-pay]');if(pay){if($('#detailDialog').open)$('#detailDialog').close();openModal('payments',pay.dataset.pay);return;}
  const remind=e.target.closest('[data-remind]');if(remind){$('#detailDialog').close();openModal('reminders',remind.dataset.remind);return;}
  const receipt=e.target.closest('[data-receipt]');if(receipt)printReceipt(receipt.dataset.receipt);
 });
+async function markReviewed(id){
+ try {
+  const res=await fetch('/api/reminder-review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});
+  const result=await res.json();if(!res.ok)throw Error(result.error||'Unable to update reminder');
+  state=result;render();toast('Reminder marked reviewed');
+ } catch(error){toast(error.message);}
+}
 function showDetail(id){
  const i=state.invoices.find(x=>x.id===id);if(!i)return;
  const s=student(i.studentId), payments=state.payments.filter(p=>p.invoiceId===id), h=i.risk.history;
@@ -183,8 +244,10 @@ $('#form').onsubmit=async e=>{
   const res=await fetch('/api/'+operation,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
   const result=await res.json();if(!res.ok)throw Error(result.error||'Unable to save');
   if((operation==='invoices'||operation==='generate')&&data.dueDate)selectedMonth=data.dueDate.slice(0,7);
-  state=result;$('#dialog').close();render();toast('Changes saved');
+  state=result;$('#dialog').close();render();
+  const messages={students:'Student added','student-update':'Student updated',invoices:'Invoice created',generate:'Grade invoices generated',payments:'Payment recorded',reminders:'Reminder draft saved',settings:'School settings saved'};
+  toast(messages[operation]||'Changes saved');
  }catch(err){$('#error').textContent=err.message;}finally{submit.disabled=false;}
 };
-fetch('/api/state').then(r=>{if(!r.ok)throw Error('Unable to load workspace');return r.json();}).then(s=>{state=s;render();}).catch(e=>{$('#workspace').textContent=e.message;});
+fetch('/api/state').then(r=>{if(!r.ok)throw Error('Unable to load workspace');return r.json();}).then(s=>{state=s;render();if(sessionStorage.getItem('feepilot-profile-saved')){sessionStorage.removeItem('feepilot-profile-saved');toast('School profile saved');}}).catch(e=>{$('#workspace').textContent=e.message;});
 
