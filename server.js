@@ -9,7 +9,7 @@ const profiles=require('./profile-store').createProfileStore(process.env.FEE_DAT
 const store = process.env.DATABASE_URL
   ? require('./postgres-store').createPostgresStore(process.env.DATABASE_URL)
   : require('./sqlite-store').createSqliteStore(process.env.FEE_DATA_DIR || path.join(__dirname,'data'));
-const files = {'/':['index.html','text/html'], '/welcome':['welcome.html','text/html'], '/profile':['profile.html','text/html'], '/profile.js':['profile.js','text/javascript'], '/app.js':['app.js','text/javascript'], '/style.css':['style.css','text/css']};
+const files = {'/':['welcome.html','text/html'], '/welcome':['welcome.html','text/html'], '/dashboard':['index.html','text/html'], '/profile':['profile.html','text/html'], '/profile.js':['profile.js','text/javascript'], '/app.js':['app.js','text/javascript'], '/style.css':['style.css','text/css']};
 const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,'http://localhost');
   const json=(status,body)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};

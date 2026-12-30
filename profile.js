@@ -19,7 +19,7 @@ form.onsubmit=async event=>{
     fill(data.profile);
     status.textContent='Profile saved. Opening dashboard…';
     sessionStorage.setItem('feepilot-profile-saved','1');
-    window.location.assign('/');
+    window.location.assign('/dashboard');
   } catch(error) {status.textContent=error.message||'Unable to save profile';}
   finally {button.disabled=false;}
 };

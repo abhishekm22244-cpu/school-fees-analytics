@@ -9,7 +9,7 @@ Install Node.js 22.13 or later. From this folder run:
     npm install
     node server.js
 
-Open http://127.0.0.1:3200. Set the PORT environment variable to change the port. Node.js 22.13 or newer is required for the built-in SQLite module.
+Open http://127.0.0.1:3200 for the login preview. Select Enter Demo Dashboard to open /dashboard, or Create Account to save a fictional school profile. Set PORT to change the port. Node.js 22.13 or newer is required for the built-in SQLite module.
 
 ## Local SQLite database
 
